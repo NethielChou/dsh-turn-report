@@ -6,6 +6,15 @@ and this project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html)
 
 ## [Unreleased]
 
+## [0.1.3] - 2026-11-29
+
+### Fixed
+
+- `dsh.compatibility` was still in the manifest. I said it had been removed with the
+  `engines.dsh` move; it had not. The field is dead — `evaluatePluginCompatibility`
+  reads only `engines.dsh` and dsh peer packages, so nothing consumed it — but a
+  declared field nobody reads is still a claim the next reader has to check.
+
 ## [0.1.2] - 2026-11-29
 
 Review fixes requested on the community-market PR. Two were blocking.
@@ -98,7 +107,8 @@ First public release.
 - The card deliberately does not repeat the full task list: DSH already renders the
   live list in the built-in panel above the composer.
 
-[Unreleased]: https://github.com/NethielChou/dsh-turn-report/compare/v0.1.2...HEAD
+[Unreleased]: https://github.com/NethielChou/dsh-turn-report/compare/v0.1.3...HEAD
+[0.1.3]: https://github.com/NethielChou/dsh-turn-report/releases/tag/v0.1.3
 [0.1.2]: https://github.com/NethielChou/dsh-turn-report/releases/tag/v0.1.2
 [0.1.1]: https://github.com/NethielChou/dsh-turn-report/releases/tag/v0.1.1
 [0.1.0]: https://github.com/NethielChou/dsh-turn-report/releases/tag/v0.1.0
