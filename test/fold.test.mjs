@@ -471,7 +471,9 @@ console.log('stage grouping (【阶段】 prefixes)')
   ], cfg)
   check('〔〕 and [] both mark stages', alt.wire.live.groups.map(x => x.t), ['P1', 'P2'])
 
-  // Lines without a marker join an "其他" section rather than being dropped.
+  // Lines without a marker join a catch-all section rather than being dropped. That
+  // section carries no literal title — it names a locale key instead, so an English
+  // UI does not get a Chinese section name. A stage the user wrote is passed through.
   const mixed = await fold([
     ['turn/start', { turn: 1 }],
     ['todo/write', { todos: [
@@ -479,8 +481,11 @@ console.log('stage grouping (【阶段】 prefixes)')
       { content: '没标记的任务', status: 'pending' },
     ] }],
   ], cfg)
-  check('unmarked lines fall into 其他', mixed.wire.live.groups.map(x => x.t), ['阶段一', '其他'])
-  check('其他 keeps the row', mixed.wire.live.groups[1].children.map(c => c.c), ['没标记的任务'])
+  check('marked stage keeps its own name', mixed.wire.live.groups[0].t, '阶段一')
+  check('marked stage names no locale key', mixed.wire.live.groups[0].titleKey, null)
+  check('unmarked lines fall into the catch-all', mixed.wire.live.groups[1].t, null)
+  check('the catch-all carries a title key', mixed.wire.live.groups[1].titleKey, 'sbGroupRest')
+  check('the catch-all keeps the row', mixed.wire.live.groups[1].children.map(c => c.c), ['没标记的任务'])
 
   // With no markers at all, the status buckets are used (unchanged behaviour).
   const flatOnly = await fold([

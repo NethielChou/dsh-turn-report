@@ -71,7 +71,10 @@ const KEY = 'turnReport'
  * carried it forward, so the card can say "carried over from turn 2" instead of a
  * bare "not updated this turn".
  */
-const STATE_VERSION = 13
+const STATE_VERSION = 14
+
+/** Sentinel stage name for rows carrying no stage marker. Translated on the client. */
+const STAGE_REST = '\u0000rest'
 
 /** How many closed turns stay addressable. Older turns simply render no card. */
 const MAX_TURNS = 15
@@ -261,10 +264,26 @@ const INJECTED_PREFIXES = [
 
 /**
  * Text of a `user/message` event, or null when it is not a person speaking.
+ *
+ * `data.source.kind` decides this when present, and it is far more reliable than
+ * matching the text: measured on a real session every one of 195 `user/message`
+ * events carried a source, with kinds `user`, `runtime-context`, `skill-catalog`,
+ * `agent-instructions` and `user-approval` among them. Matching prefixes meant a new
+ * injection form silently became a quoted "decision" until someone added its prefix.
+ *
+ * `user-approval` is excluded too: it is the UI answering a prompt on the person's
+ * behalf, not the person typing, so it is not something they decided in words.
+ *
+ * The prefix list stays as the fallback for events that carry no source at all.
+ *
  * @param {object} event - the `user/message` event.
  * @returns {string | null} the human text, trimmed; null for injected context.
  */
 function humanTextOf(event) {
+  const kind = event?.data?.source?.kind
+  if (typeof kind === 'string') {
+    if (kind !== 'user') return null
+  }
   const content = event?.data?.content
   let text = ''
   if (typeof content === 'string') {
@@ -776,7 +795,9 @@ function groupByStage(todos, maxItems) {
   let omitted = 0
   for (const item of todos) {
     const content = String(item?.content ?? '')
-    const stage = stageOf(content) ?? '其他'
+    // Catch-all section for unmarked rows: a sentinel, not a literal, so the client
+    // can translate it. A real stage the user wrote is left exactly as written.
+    const stage = stageOf(content) ?? STAGE_REST
     const status = statusOf(item)
     let section = sections.get(stage)
     if (section === undefined) {
@@ -799,7 +820,10 @@ function groupByStage(todos, maxItems) {
     const state = total > 0 && section.done === total ? 'done' : section.doing > 0 ? 'doing' : 'left'
     return {
       k: 'stage-' + index,
-      t: section.label,
+      // A stage the user named is shown exactly as written, including its language.
+      // Only the catch-all section for unmarked rows carries a locale key instead.
+      t: section.label === STAGE_REST ? null : section.label,
+      titleKey: section.label === STAGE_REST ? 'sbGroupRest' : null,
       s: state,
       total,
       done: section.done,
@@ -821,9 +845,11 @@ function groupByStage(todos, maxItems) {
  */
 function groupByStatus(todos, maxItems) {
   const buckets = {
-    done: { key: 'done', t: '已完成', s: 'done', rows: [], collapsedByDefault: true },
-    doing: { key: 'doing', t: '进行中', s: 'doing', rows: [], collapsedByDefault: false },
-    left: { key: 'left', t: '待办', s: 'left', rows: [], collapsedByDefault: false },
+    // titleKey rather than a literal title: these names are UI text and must be
+    // translated on the client, or an English UI shows the Chinese names.
+    done: { key: 'done', titleKey: 'sbGroupDone', s: 'done', rows: [], collapsedByDefault: true },
+    doing: { key: 'doing', titleKey: 'sbGroupDoing', s: 'doing', rows: [], collapsedByDefault: false },
+    left: { key: 'left', titleKey: 'sbGroupLeft', s: 'left', rows: [], collapsedByDefault: false },
   }
   const SLOT_ORDER = ['done', 'doing', 'left']
   const order = []
@@ -850,7 +876,8 @@ function groupByStatus(todos, maxItems) {
     const doneRows = bucket.rows.filter(row => row.s === 'done').length
     return {
       k: bucket.key,
-      t: bucket.t,
+      // The title travels as a locale key; the client renders it in the UI language.
+      titleKey: bucket.titleKey,
       s: bucket.s,
       total,
       done: doneRows,

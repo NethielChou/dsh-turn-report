@@ -6,6 +6,41 @@ and this project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html)
 
 ## [Unreleased]
 
+## [0.1.2] - 2026-11-29
+
+Review fixes requested on the community-market PR. Two were blocking.
+
+### Fixed
+
+- **`engines.dsh` never took effect.** It was written under `dsh.engines`, but DSH
+  reads `engines.dsh` from the top of the manifest (`plugin-compatibility.ts`), so
+  the compatibility declaration was silently ignored. Moved to the top level, and
+  `dsh.compatibility` was removed with it.
+- **The locale descriptions described a surface that no longer exists.** Both
+  `locale/zh.json` and `locale/en.json` still advertised a resident status bar under
+  the composer; only the turn-end card exists now. Rewritten.
+- Section titles were hardcoded Chinese (`已完成` / `进行中` / `待办` / `其他`), so an
+  English UI showed Chinese section names. They now travel as locale keys and are
+  rendered in the UI language; a stage the user named is still passed through
+  verbatim in whatever language they wrote it.
+- Installation commands in the README and both detail pages pointed at a local path
+  (`file:D:\path\to\...`). They now use the published npm name.
+
+### Changed
+
+- `humanTextOf` decides "is this a person speaking" from `data.source.kind` when the
+  event carries one, instead of matching message prefixes. Measured on a real
+  session, all 195 `user/message` events carried a source; a new injection form used
+  to become a quoted "decision" until someone added its prefix. The prefix list stays
+  as the fallback for events with no source.
+- `dsh.client.immediately` removed: a plain `turnTail` slot plugin does not need it,
+  and leaving it could race the client bundle's own module registration.
+
+### Added
+
+- A GitHub Actions workflow runs `node --test test/fold.test.mjs` on every push, so
+  the suite the README cites is actually enforced.
+
 ## [0.1.1] - 2026-11-27
 
 ### Fixed
@@ -63,6 +98,7 @@ First public release.
 - The card deliberately does not repeat the full task list: DSH already renders the
   live list in the built-in panel above the composer.
 
-[Unreleased]: https://github.com/NethielChou/dsh-turn-report/compare/v0.1.1...HEAD
+[Unreleased]: https://github.com/NethielChou/dsh-turn-report/compare/v0.1.2...HEAD
+[0.1.2]: https://github.com/NethielChou/dsh-turn-report/releases/tag/v0.1.2
 [0.1.1]: https://github.com/NethielChou/dsh-turn-report/releases/tag/v0.1.1
 [0.1.0]: https://github.com/NethielChou/dsh-turn-report/releases/tag/v0.1.0

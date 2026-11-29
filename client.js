@@ -45,6 +45,10 @@ window.__ModuleLoader__.load({
         llmDetailOutput: '输出：{n}',
         llmDetailTotal: '合计：{n}',
         sbPlan: '当前计划',
+        sbGroupDone: '已完成',
+        sbGroupDoing: '进行中',
+        sbGroupLeft: '待办',
+        sbGroupRest: '其他',
         sbStale: '本轮未更新',
         sbStaleFrom: '沿用第 {n} 轮清单',
         sbStaleHint: '本轮没有写任务清单，上面是仍在生效的最近一份计划',
@@ -84,6 +88,10 @@ window.__ModuleLoader__.load({
         llmDetailOutput: 'Output: {n}',
         llmDetailTotal: 'Total: {n}',
         sbPlan: 'Current plan',
+        sbGroupDone: 'Done',
+        sbGroupDoing: 'In progress',
+        sbGroupLeft: 'Pending',
+        sbGroupRest: 'Other',
         sbStale: 'not updated this turn',
         sbStaleFrom: 'carried over from turn {n}',
         sbStaleHint: 'This turn wrote no task list; the newest plan still in force is shown.',
@@ -782,6 +790,19 @@ window.__ModuleLoader__.load({
      * @param {function} toggle - record one section's explicit fold state.
      * @returns {object} the block.
      */
+    /**
+     * Title of a plan section. A section the user named arrives as `t`; the
+     * catch-all for unmarked rows arrives as a locale key instead, so an English UI
+     * does not show a Chinese section name.
+     * @param {object} group - the section.
+     * @returns {string} the title to render.
+     */
+    function groupTitle(group) {
+      if (typeof group?.t === 'string' && group.t !== '') return group.t
+      if (typeof group?.titleKey === 'string') return label(group.titleKey)
+      return ''
+    }
+
     function planHud(plan, label, overrides, toggle) {
       const pct = plan.total > 0 ? Math.round((plan.done / plan.total) * 100) : 0
       const allDone = plan.left === 0 && plan.doing === 0
@@ -851,7 +872,7 @@ window.__ModuleLoader__.load({
             title: label('sbSeenAbove'),
           },
           h('span', { key: 'i' }, (STATUS[group.s] ?? STATUS.left).icon),
-          h('span', { key: 't', style: style.sbGroupLabel }, group.t),
+          h('span', { key: 't', style: style.sbGroupLabel }, groupTitle(group)),
           h('span', { key: 'n', style: style.sbGroupCount }, fmt(label('hudGroupProgress'), { done: group.done, total: group.total })),
           h('span', { key: 'h', style: style.sbSeenAbove }, label('sbSeenAbove')))
         }
@@ -866,7 +887,7 @@ window.__ModuleLoader__.load({
             'data-empty': '1',
           },
           h('span', { key: 'i' }, (STATUS[group.s] ?? STATUS.left).icon),
-          h('span', { key: 't', style: style.sbGroupLabelEmpty }, group.t),
+          h('span', { key: 't', style: style.sbGroupLabelEmpty }, groupTitle(group)),
           h('span', { key: 'n', style: style.sbGroupCount }, '0'))
         }
 
@@ -880,7 +901,7 @@ window.__ModuleLoader__.load({
           },
           h('span', { key: 'c', style: style.sbChevron }, isOpen ? '▼' : '▶'),
           h('span', { key: 'i' }, (STATUS[group.s] ?? STATUS.left).icon),
-          h('span', { key: 't', style: style.sbGroupLabel }, group.t),
+          h('span', { key: 't', style: style.sbGroupLabel }, groupTitle(group)),
           h('span', { key: 'n', style: style.sbGroupCount }, fmt(label('hudGroupProgress'), { done: group.done, total: group.total }))),
           isOpen
             ? group.children.map((row, childIndex) => h('div', {

@@ -264,7 +264,7 @@ DSH 的会话日志是事件溯源的唯一真相源，`Session.append()` 写的
 ## 安装
 
 ```powershell
-dsh plugin --profile desktop add file:"D:\path\to\dsh-turn-report"
+dsh plugin --profile desktop add @nethiel/dsh-turn-report
 ```
 
 装完**重启 DSH**，刷新页面。已在 `desktop` profile 的 DSH 0.2.2-rc.5 上安装成功（`application: applied`）。

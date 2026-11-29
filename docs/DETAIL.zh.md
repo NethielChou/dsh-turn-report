@@ -120,7 +120,7 @@
 ## 安装
 
 ```powershell
-dsh plugin --profile desktop add file:"D:\path\to\dsh-turn-report"
+dsh plugin --profile desktop add @nethiel/dsh-turn-report
 ```
 
 装完重启 DSH，刷新页面。
