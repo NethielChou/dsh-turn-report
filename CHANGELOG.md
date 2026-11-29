@@ -6,6 +6,27 @@ and this project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html)
 
 ## [Unreleased]
 
+## [0.1.4] - 2026-11-29
+
+### Fixed
+
+- **Every card whose plan had a title-keyed section crashed.** `groupTitle` was
+  declared beside `planHud` but called `label`, which is a parameter *of* `planHud`,
+  so it threw `ReferenceError: label is not defined` from inside `planHud`. That
+  covers both the status buckets and the catch-all section for unmarked rows — the
+  common case. Moved inside `planHud` so it closes over the `label` of the call.
+- Section titles had been moved to locale keys in 0.1.2 without a test that ever
+  rendered `planHud`; `vm.SourceTextModule` and the fold suite both passed while the
+  component was broken at runtime. The suite now renders `TurnReport` with a minimal
+  React shim and asserts the titles, the host-dictionary path, the user-named-stage
+  pass-through, the next-up row, and the no-plan case.
+
+### Changed
+
+- `client.js` line endings normalised from CRLF to LF, matching the rest of the
+  repository; `.gitattributes` now pins `eol=lf` so this cannot drift again.
+- Removed the unused `sbExpand` / `sbCollapse` locale strings.
+
 ## [0.1.3] - 2026-11-29
 
 ### Fixed
@@ -107,7 +128,8 @@ First public release.
 - The card deliberately does not repeat the full task list: DSH already renders the
   live list in the built-in panel above the composer.
 
-[Unreleased]: https://github.com/NethielChou/dsh-turn-report/compare/v0.1.3...HEAD
+[Unreleased]: https://github.com/NethielChou/dsh-turn-report/compare/v0.1.4...HEAD
+[0.1.4]: https://github.com/NethielChou/dsh-turn-report/releases/tag/v0.1.4
 [0.1.3]: https://github.com/NethielChou/dsh-turn-report/releases/tag/v0.1.3
 [0.1.2]: https://github.com/NethielChou/dsh-turn-report/releases/tag/v0.1.2
 [0.1.1]: https://github.com/NethielChou/dsh-turn-report/releases/tag/v0.1.1

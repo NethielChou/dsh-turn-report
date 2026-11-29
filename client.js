@@ -60,8 +60,6 @@ window.__ModuleLoader__.load({
         hudGroupProgress: '已完成 {done}/{total}',
         sbAllDone: '全部完成',
         sbNext: '下一项',
-        sbExpand: '展开状态栏',
-        sbCollapse: '收起状态栏',
         more: '还有 {n} 条未展开',
         empty: '本轮没有任务清单',
         filesLabel: '产出文件',
@@ -103,8 +101,6 @@ window.__ModuleLoader__.load({
         hudGroupProgress: '{done}/{total} done',
         sbAllDone: 'All done',
         sbNext: 'Next',
-        sbExpand: 'Expand status bar',
-        sbCollapse: 'Collapse status bar',
         more: '{n} more not shown',
         empty: 'No task list this turn',
         filesLabel: 'Files',
@@ -790,20 +786,26 @@ window.__ModuleLoader__.load({
      * @param {function} toggle - record one section's explicit fold state.
      * @returns {object} the block.
      */
-    /**
-     * Title of a plan section. A section the user named arrives as `t`; the
-     * catch-all for unmarked rows arrives as a locale key instead, so an English UI
-     * does not show a Chinese section name.
-     * @param {object} group - the section.
-     * @returns {string} the title to render.
-     */
-    function groupTitle(group) {
-      if (typeof group?.t === 'string' && group.t !== '') return group.t
-      if (typeof group?.titleKey === 'string') return label(group.titleKey)
-      return ''
-    }
-
     function planHud(plan, label, overrides, toggle) {
+      /**
+       * Title of a plan section. A section the user named arrives as `t`; the
+       * catch-all and the status buckets arrive as a locale key instead, so an
+       * English UI does not show a Chinese section name.
+       *
+       * Defined inside `planHud` on purpose: it needs this call's `label`, which is
+       * a parameter here. A previous revision defined it beside `planHud` and called
+       * `label(...)` from there — an out-of-scope reference that threw
+       * `ReferenceError: label is not defined` on every card whose plan had a
+       * title-keyed section, i.e. the common case. Syntax checks and the fold test
+       * both passed, because neither rendered this function.
+       * @param {object} group - the section.
+       * @returns {string} the title to render.
+       */
+      const groupTitle = (group) => {
+        if (typeof group?.t === 'string' && group.t !== '') return group.t
+        if (typeof group?.titleKey === 'string') return label(group.titleKey)
+        return ''
+      }
       const pct = plan.total > 0 ? Math.round((plan.done / plan.total) * 100) : 0
       const allDone = plan.left === 0 && plan.doing === 0
       const bar = h('div', { key: 'bar', style: style.hudBar },

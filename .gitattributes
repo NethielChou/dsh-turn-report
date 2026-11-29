@@ -1,0 +1,7 @@
+# Keep every text file LF in the repository regardless of the authoring
+# platform, so a diff shows what changed instead of which editor wrote it.
+* text=auto eol=lf
+
+# Binary: never normalise, never diff as text.
+*.png binary
+*.tgz binary

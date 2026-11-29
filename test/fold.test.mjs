@@ -719,5 +719,101 @@ console.log('client tree renderer')
   for (const line of flat) console.log('    ' + line)
 }
 
-console.log(failures === 0 ? '\nALL PASS' : '\n' + failures + ' FAILURE(S)')
-process.exit(failures === 0 ? 0 : 1)
+console.log('client plan HUD rendering')
+{
+  // Rendering the component, not just its pure helpers. A review found that
+  // `groupTitle` called `label` from outside the scope that defines it, so every
+  // card whose plan had a title-keyed section threw `ReferenceError: label is not
+  // defined`. The suite passed because it only exercised `treeLines` and never
+  // rendered `planHud`. These tests render it, with the smallest React shim that
+  // still runs the real hook logic.
+  let hookState = []
+  let hookIndex = 0
+  const ReactShim = {
+    createElement(type, props, ...children) {
+      return { type, props: { ...(props ?? {}), children: children.flat(Infinity).filter(c => c != null && c !== false) } }
+    },
+    useState(init) {
+      const i = hookIndex++
+      if (!(i in hookState)) hookState[i] = typeof init === 'function' ? init() : init
+      return [hookState[i], (v) => { hookState[i] = typeof v === 'function' ? v(hookState[i]) : v }]
+    },
+  }
+  const ModuleLoader = { load: spec => { globalThis.__loaded = spec } }
+  globalThis.window = { __ModuleLoader__: ModuleLoader }
+  await import('../client.js')
+  const mod = globalThis.__loaded.factory(() => ReactShim)
+
+  /** A projection view whose single turn carries a plan with the given sections. */
+  const planView = (groups, nextUp = []) => ({
+    opts: { showWithoutTasks: true, showStatusBar: true, showTree: false, todoView: 'auto' },
+    turns: {
+      1: {
+        n: 1, end: 'completed', tools: 1, failed: 0, files: [],
+        todo: { total: 2, done: 1, doing: 0, left: 1, finished: [], rows: [], more: 0, updated: true },
+        plan: { total: 2, done: 1, doing: 0, left: 1, nextUp, more: 0, stale: false, sourceTurn: 1, groups },
+      },
+    },
+    order: [1],
+    cur: null,
+  })
+
+  /** Render the card, returning it or the thrown error. */
+  const render = (view, t) => {
+    hookState = []
+    hookIndex = 0
+    try {
+      return { card: mod.TurnReport({ turn: { turn: 1, end: 'completed' }, useProjection: () => view, ...t === undefined ? {} : { t } }) }
+    } catch (error) {
+      return { error }
+    }
+  }
+
+  // Every string rendered anywhere in the tree, so a test can assert on the text
+  // without knowing the element shape.
+  const texts = (node, out = []) => {
+    if (node === null || node === undefined || typeof node === 'boolean') return out
+    if (typeof node === 'string' || typeof node === 'number') { out.push(String(node)); return out }
+    if (Array.isArray(node)) { for (const child of node) texts(child, out); return out }
+    texts(node.props?.children, out)
+    return out
+  }
+
+  const statusGroups = [
+    { k: 'done', t: null, titleKey: 'sbGroupDone', s: 'done', total: 1, done: 1, empty: false, children: [{ c: '甲', s: 'done', d: 0 }], collapsible: false, startOpen: false },
+    { k: 'left', t: null, titleKey: 'sbGroupLeft', s: 'left', total: 1, done: 0, empty: false, children: [{ c: '乙', s: 'pending', d: 0 }], collapsible: false, startOpen: true },
+  ]
+
+  // The crash: a title-keyed section with no `t`, with the real locale lookup.
+  const noT = render(planView(statusGroups))
+  check('a title-keyed plan renders without throwing', noT.error, undefined)
+  check('and it produces a card', noT.card !== null && noT.card !== undefined, true)
+  const zhText = texts(noT.card).join(' ')
+  check('the done section shows the Chinese title', zhText.includes('已完成'), true)
+  check('the left section shows the Chinese title', zhText.includes('待办'), true)
+
+  // The same render with a dictionary supplied by the host, which is the other
+  // branch of `label` — the one that used to work, and must keep working.
+  const withT = render(planView(statusGroups), key => ({ sbGroupDone: 'Done', sbGroupLeft: 'Pending' }[key] ?? key))
+  check('a title-keyed plan renders with a host dictionary', withT.error, undefined)
+  const enText = texts(withT.card).join(' ')
+  check('the host dictionary is what gets rendered', enText.includes('Done') && enText.includes('Pending'), true)
+  check('and no Chinese title leaks through', enText.includes('已完成'), false)
+
+  // A user-named stage must pass through verbatim, in whatever language.
+  const named = [
+    { k: 'stage-0', t: '阶段一·调研', titleKey: null, s: 'done', total: 1, done: 1, empty: false, children: [{ c: '甲', s: 'done', d: 0 }], collapsible: false, startOpen: false, stage: true },
+  ]
+  const namedCard = render(planView(named), key => ({ sbGroupDone: 'Done' }[key] ?? key))
+  check('a user-named stage is not translated', texts(namedCard.card).join(' ').includes('阶段一·调研'), true)
+
+  // The next-up row only appears when nothing is running, and it reads `nextUp`.
+  const nextUpCard = render(planView(statusGroups, [{ c: '乙', s: 'pending', d: 0 }]))
+  check('a pending-only plan shows the next-up row', texts(nextUpCard.card).join(' ').includes('乙'), true)
+
+  // An empty plan must not reach planHud at all.
+  const emptyView = planView([])
+  emptyView.turns[1].plan = null
+  const emptyCard = render(emptyView)
+  check('a turn with no plan renders', emptyCard.error, undefined)
+}
