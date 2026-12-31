@@ -875,6 +875,7 @@ console.log('assistant self-report (progress in words, not todo_write)')
       '五个关键视觉元素都在。比旧图（只有「已完成 5 项」）强得多',
       '1（收尾）已完成：',
       '“PR 已合并”（merged）通知',
+      '后果是：node --test 和 GitHub Actions 一直认为测试通过，哪怕断言失败',
     ].join('\n')),
     ['turn/end', { turn: 1, reason: { kind: 'completed' } }],
   ], cfg)

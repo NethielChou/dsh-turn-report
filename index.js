@@ -497,7 +497,10 @@ function assistantClaimsOf(text) {
       .replace(/[（(][^）)]*(?:merged|closed|completed|open)[^）)]*[）)]/gi, ' ')
     // Comparative/meta commentary ("比旧图强得多", "不再打架") is not task progress.
     if (/(?:比旧|强得多|不再打架|形成了对比|对比明显)/.test(clean)) continue
-    const hitsCompletion = /(?:✅|已完成|完成了|做完了|已修复|修好了|全部通过|均已通过|测试通过|已上线|已发布|推送|已提交|已实现|已交付|已合并|已更新)/.test(unquoted)
+    // "测试通过" alone is too broad ("一直以为测试通过，哪怕断言失败"). Require
+    // "全部通过 / 均已通过" for the bare passing phrase, or a subject like
+    // "9 项测试全部通过" / "所有测试已通过" that names what passed.
+    const hitsCompletion = /(?:✅|已完成|完成了|做完了|已修复|修好了|全部通过|均已通过|测试已全部通过|已上线|已发布|推送|已提交|已实现|已交付|已合并|已更新)/.test(unquoted)
       || /\b(?:completed|finished|passed|passing|published|deployed|merged|shipped|fixed)\b/i.test(unquoted)
     if (!hitsCompletion) continue
     if (clean.length > 90) clean = clean.slice(0, 88) + '…'
