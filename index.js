@@ -71,7 +71,7 @@ const KEY = 'turnReport'
  * carried it forward, so the card can say "carried over from turn 2" instead of a
  * bare "not updated this turn".
  */
-const STATE_VERSION = 14
+const STATE_VERSION = 15
 
 /** Sentinel stage name for rows carrying no stage marker. Translated on the client. */
 const STAGE_REST = '\u0000rest'
@@ -88,6 +88,13 @@ const MAX_GROUP_ITEMS = HARD_MAX_ROWS
 const LIVE_NEXT_UP = 3
 /** How many quoted decisions to keep per turn. Two is already a busy turn. */
 const MAX_DECISIONS = 2
+
+/** Max closing-message completion claims shown per turn. */
+const MAX_ASSISTANT_REPORT = 2
+/** Tool calls without a todo write beyond which a carried plan counts as unsynced. */
+const UNSYNCED_TOOL_MIN = 10
+/** Age in turns at which a carried plan collapses to one line by default. */
+const COMPACT_PLAN_AGE_TURNS = 5
 
 /** How the todo area chooses between the finished list and the project tree. */
 const TODO_VIEWS = ['auto', 'tree', 'both']
@@ -437,6 +444,70 @@ function decisionOf(text) {
  * @param {object | undefined} event - the `assistant/message` event.
  * @returns {string | undefined} the route, when the message names one.
  */
+/**
+ * Extract completion statements from the CLOSING assistant message of a turn.
+ *
+ * Measured across 25 real sessions (1,242 turns), the assistant states completion
+ * words ("已完成 / 全部通过 / 已发布") in 713 turns, and in 596 of those it never
+ * wrote todo_write. These are QUOTES from the assistant's own closing words, never
+ * inferences, and the card labels them separately from task-list checkmarks.
+ *
+ * Code blocks, tables, blockquotes, negations and questions are filtered out.
+ * @param {string} text - text of the last assistant/message in the turn.
+ * @returns {string[] | null} up to 2 short claims, or null when none survive.
+ */
+function assistantClaimsOf(text) {
+  if (typeof text !== 'string' || text.trim() === '') return null
+  const withoutCode = text.replace(/```[\s\S]*?```/g, '\n')
+  const lines = withoutCode.split(/\r?\n/)
+  const claims = []
+  for (const rawLine of lines) {
+    const t = rawLine.trim()
+    if (t === '') continue
+    if (t.startsWith('|') || t.startsWith('>') || /^-{3,}$/.test(t) || t.startsWith('```')) continue
+    // Skip the module report footer line (`cwd = ...；本次写入 = ...`) and its
+    // English twin; it is a convention footer, not a progress statement.
+    if (/^`?cwd\s*=/i.test(t)) continue
+    // Split into sentences first: a line can end with a follow-up question
+    // ("All tests passing. Ready to merge?") while its first half is a real claim.
+    // Splitting before the question/negation checks avoids discarding the whole line.
+    const sentences = t.split(/(?<=[.。!?！？；;])\s+/)
+    for (const rawSentence of sentences) {
+    let clean = rawSentence.trim().replace(/^#{1,6}\s+/, '').replace(/^(?:[-*•]|\d+[.)])\s+/, '').replace(/\*\*/g, '').replace(/[。.；;]\s*$/, '').trim()
+    if (clean.length < 6 || clean.length > 72) continue
+    // Negations, pending items, and conditions/future promises ("如果选A我就...",
+    // "一旦合并后...", "需要...的话说一声") are not facts that happened this turn.
+    // Measured on real replays: unfiltered conditions and `cwd` footers dominated
+    // the false positives.
+    if (/(?:尚未|还没|未(?:完成|做完|通过|发布)|没能|无法|不能|没做完|待(?:修复|完成|验证|确认))/.test(clean)) continue
+    if (/(?:如果|若|一旦|需要.{0,10}的话|要不要|等你|待你|我立刻|我会|我将|即将|准备)/.test(clean)) continue
+    // "我把做完了什么讲清楚" is talking ABOUT completed work, not reporting one.
+    if (/(?:做完了|完成了|做好了)什么/.test(clean)) continue
+    if (clean.includes('?') || clean.includes('？')) continue
+    // A label that ends with a colon is a heading introducing a list, not a claim.
+    if (clean.endsWith(':') || clean.endsWith('：')) continue
+    // Completion words inside backticks or quotes only ("PR 已合并" 通知) name a
+    // topic, they do not state that this turn completed it. Strip quoted spans
+    // before matching, except the ✅ marker which is a real status icon.
+    const unquoted = clean
+      .replace(/`[^`]*`/g, ' ')
+      .replace(/[「“"'][\s\S]*?[」”"']/g, ' ')
+      // Parenthetical status glosses like `（状态均为 closed / completed）` or
+      // `（merged）` describe an enum value, not a claim in running text.
+      .replace(/[（(][^）)]*(?:merged|closed|completed|open)[^）)]*[）)]/gi, ' ')
+    // Comparative/meta commentary ("比旧图强得多", "不再打架") is not task progress.
+    if (/(?:比旧|强得多|不再打架|形成了对比|对比明显)/.test(clean)) continue
+    const hitsCompletion = /(?:✅|已完成|完成了|做完了|已修复|修好了|全部通过|均已通过|测试通过|已上线|已发布|推送|已提交|已实现|已交付|已合并|已更新)/.test(unquoted)
+      || /\b(?:completed|finished|passed|passing|published|deployed|merged|shipped|fixed)\b/i.test(unquoted)
+    if (!hitsCompletion) continue
+    if (clean.length > 90) clean = clean.slice(0, 88) + '…'
+    if (!claims.includes(clean)) claims.push(clean)
+    }
+  }
+  if (claims.length === 0) return null
+  return claims.slice(-MAX_ASSISTANT_REPORT)
+}
+
 function routeOf(event) {
   const source = event?.data?.message?.source
   if (source === null || typeof source !== 'object') return undefined
@@ -640,7 +711,7 @@ function planFor(todos, prevTodos, maxRows, wroteEmpty, sourceTurn) {
  * @param {string | undefined} cwd - the session workspace root, for shorter file labels.
  * @returns {object} the frozen entry.
  */
-function freezeTurn(turn, endKind, todos, prevTodos, maxRows, cwd, wroteEmpty, sourceTurn, sessionHasPlan) {
+function freezeTurn(turn, endKind, todos, prevTodos, maxRows, cwd, wroteEmpty, sourceTurn, sessionHasPlan, sourceAge) {
   const entry = {
     n: turn.n,
     end: endKind,
@@ -670,12 +741,23 @@ function freezeTurn(turn, endKind, todos, prevTodos, maxRows, cwd, wroteEmpty, s
     // as frozen. Carrying the newest known list forward and labelling it is the
     // honest middle: the reader sees the plan that was actually in force, and the
     // badge says the turn itself did not update it.
-    plan: planFor(todos, prevTodos, maxRows, wroteEmpty === true, sourceTurn),
+    plan: (() => {
+      const p = planFor(todos, prevTodos, maxRows, wroteEmpty === true, sourceTurn)
+      if (p === null) return null
+      // Only a carried-forward plan can be "unsynced": a list the turn itself wrote
+      // is what the author chose to report, never our place to second-guess.
+      const unsynced = p.stale === true
+        && ((turn.tools ?? 0) >= UNSYNCED_TOOL_MIN || assistantClaimsOf(turn.lastAssistantText) !== null)
+      const compact = p.stale === true && (sourceAge ?? 0) >= COMPACT_PLAN_AGE_TURNS
+      return { ...p, unsynced, compact }
+    })(),
     // A deliberately cleared plan is a real event worth reporting, not an absent
     // one. Without this flag a cleared turn is indistinguishable from a turn that
     // did nothing, so the reader cannot tell "they dropped the plan" from "we have
     // no news".
     cleared: wroteEmpty === true,
+    // Completion claims from the turn's closing message, verbatim.
+    assistantReport: assistantClaimsOf(turn.lastAssistantText),
     todo: null,
   }
   if (Array.isArray(todos) && todos.length > 0) {
@@ -958,6 +1040,7 @@ export async function apply(ctx, config) {
               todosUpdated: false,
               wroteEmpty: false,
               decisions: [],
+              lastAssistantText: '',
               calls: 0,
               usage: emptyUsage(),
               models: [],
@@ -996,7 +1079,13 @@ export async function apply(ctx, config) {
           const models = route === undefined || cur.models.includes(route)
             ? cur.models
             : [...cur.models, route]
-          return { ...state, cur: { ...cur, calls: cur.calls + 1, usage, models } }
+          // Keep ONLY the last assistant text: intermediate messages narrate what is
+          // about to happen; the closing one states what was done.
+          const msgContent = event.data?.message?.content
+          const text = Array.isArray(msgContent)
+            ? msgContent.filter(part => part?.type === 'text' && typeof part.text === 'string').map(part => part.text).join('\n')
+            : typeof msgContent === 'string' ? msgContent : ''
+          return { ...state, cur: { ...cur, calls: cur.calls + 1, usage, models, lastAssistantText: text } }
         }
         case 'todo/write': {
           const todos = Array.isArray(event.data?.todos) ? event.data.todos : null
@@ -1031,8 +1120,10 @@ export async function apply(ctx, config) {
           const endKind = event.data?.reason?.kind ?? 'completed'
           const live = state.cur !== null && state.cur.n === n
             ? state.cur
-            : { n, tools: 0, failed: 0, files: [], todosUpdated: false, wroteEmpty: false, decisions: [], calls: 0, usage: emptyUsage(), models: [] }
-          const entry = freezeTurn(live, endKind, state.todos, state.prevTodos, maxRows, state.cwd, live.wroteEmpty, state.todos === null ? state.todosTurn : n, state.todosTurn !== null)
+            : { n, tools: 0, failed: 0, files: [], todosUpdated: false, wroteEmpty: false, decisions: [], lastAssistantText: '', calls: 0, usage: emptyUsage(), models: [] }
+          const planSourceTurn = state.todos === null ? state.todosTurn : n
+              const sourceAge = planSourceTurn === null || planSourceTurn === undefined ? 0 : Math.max(0, n - planSourceTurn)
+              const entry = freezeTurn(live, endKind, state.todos, state.prevTodos, maxRows, state.cwd, live.wroteEmpty, planSourceTurn, state.todosTurn !== null, sourceAge)
           const turns = { ...state.turns, [String(n)]: entry }
           let order = [...state.order.filter(value => value !== n), n]
           if (order.length > MAX_TURNS) {

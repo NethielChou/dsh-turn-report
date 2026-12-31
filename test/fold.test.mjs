@@ -817,3 +817,194 @@ console.log('client plan HUD rendering')
   const emptyCard = render(emptyView)
   check('a turn with no plan renders', emptyCard.error, undefined)
 }
+
+console.log('assistant self-report (progress in words, not todo_write)')
+{
+  const cfg = { maxRows: 6, showWithoutTasks: true, showTree: false, showFiles: true, showFinished: true, showLlm: true, showStatusBar: true, todoView: 'auto' }
+  const aiText = (turn, text) => ['assistant/message', {
+    turn, step: 1, message: { role: 'assistant', content: [{ type: 'text', text }], source: { provider: 'p', model: 'm' } },
+  }]
+  const collected = await fold([
+    ['turn/start', { turn: 1 }],
+    aiText(1, '先看一下代码，准备开始修复。'),
+    ['tool/call', { turn: 1, step: 1, callId: 'c1', name: 'edit', arguments: '{"file_path":"a.js"}' }],
+    aiText(1, '✅ 超时重试的 bug 已修复\n```\nconsole.log("已通过测试")\n```\n> 全部通过（别人说的）\n| 测试 | 已通过 |\n|---|---|\n收尾前再跑一遍检查。'),
+    ['turn/end', { turn: 1, reason: { kind: 'completed' } }],
+  ], cfg)
+  check('only the closing assistant text is scanned', collected.wire.turns['1'].assistantReport, ['✅ 超时重试的 bug 已修复'])
+
+  const noise = await fold([
+    ['turn/start', { turn: 1 }],
+    aiText(1, [
+      '```js',
+      'assert(result).toBe("已全部通过")',
+      '```',
+      '| 指标 | 已完成 |',
+      '|---|---|',
+      '> 已完成部分整理（引用）',
+      '尚未完成最终验证，待修复剩余问题。',
+      '这一步没做完，接下来还要继续。',
+    ].join('\n')),
+    ['turn/end', { turn: 1, reason: { kind: 'completed' } }],
+  ], cfg)
+  check('code/tables/quotes/negations are all excluded', noise.wire.turns['1'].assistantReport, null)
+
+  const multi = await fold([
+    ['turn/start', { turn: 1 }],
+    aiText(1, '- 接口联调已完成。\n- 单元测试全部通过，覆盖率 90%。\n- 文档已更新并推送到远端。'),
+    ['turn/end', { turn: 1, reason: { kind: 'completed' } }],
+  ], cfg)
+  const reps = multi.wire.turns['1'].assistantReport
+  check('completion lines are kept and trimmed', Array.isArray(reps) && reps.length === 2, true)
+  check('newest claims win when capped', reps, ['单元测试全部通过，覆盖率 90%', '文档已更新并推送到远端'])
+
+  const en = await fold([
+    ['turn/start', { turn: 1 }],
+    aiText(1, 'I have completed the migration. All tests passing now. Ready to merge?'),
+    ['turn/end', { turn: 1, reason: { kind: 'completed' } }],
+  ], cfg)
+  check('English completion claims are extracted', en.wire.turns['1'].assistantReport !== null && en.wire.turns['1'].assistantReport.length >= 1, true)
+
+  // Real-session noise categories found during replay — each must stay out:
+  // cwd footers, conditional promises, comparison commentary, quoted topic labels.
+  const realNoise = await fold([
+    ['turn/start', { turn: 1 }],
+    aiText(1, [
+      '如果你选 A，我立刻提交推送',
+      '`cwd = D:\\Agent\\Agent Workspace\\DSH`；本次写入 = `file.js`',
+      '五个关键视觉元素都在。比旧图（只有「已完成 5 项」）强得多',
+      '1（收尾）已完成：',
+      '“PR 已合并”（merged）通知',
+    ].join('\n')),
+    ['turn/end', { turn: 1, reason: { kind: 'completed' } }],
+  ], cfg)
+  check('replay-discovered noise (footer/conditional/comparison/label) excluded', realNoise.wire.turns['1'].assistantReport, null)
+}
+
+console.log('stale-plan honesty: unsynced badge and compact collapse')
+{
+  const cfg = { maxRows: 6, showWithoutTasks: true, showTree: false, showFiles: true, showFinished: true, showLlm: true, showStatusBar: true, todoView: 'auto' }
+  const baseTodos = [{ content: '任务甲', status: 'in_progress' }, { content: '任务乙', status: 'pending' }]
+  const events = [
+    ['turn/start', { turn: 1 }],
+    ['todo/write', { todos: baseTodos }],
+    ['turn/end', { turn: 1, reason: { kind: 'completed' } }],
+  ]
+  for (let n = 2; n <= 8; n++) {
+    events.push(['turn/start', { turn: n }])
+    if (n === 3) {
+      for (let k = 0; k < 10; k++) events.push(['tool/call', { turn: n, step: k, callId: 'c' + k, name: 'edit', arguments: '{"file_path":"f' + k + '.js"}' }])
+    }
+    if (n === 4) {
+      events.push(['tool/call', { turn: n, step: 1, callId: 'q1', name: 'read', arguments: '{"file_path":"a.js"}' }])
+    }
+    if (n === 8) {
+      events.push(['tool/call', { turn: n, step: 1, callId: 'c', name: 'read', arguments: '{"file_path":"a.js"}' }])
+    }
+    events.push(['turn/end', { turn: n, reason: { kind: 'completed' } }])
+  }
+  const r = await fold(events, cfg)
+  const p2 = r.wire.turns['2'].plan
+  const p3 = r.wire.turns['3'].plan
+  const p4 = r.wire.turns['4'].plan
+  const p8 = r.wire.turns['8'].plan
+  check('turn 2: fresh carry-over is not compact', p2.compact, false)
+  check('turn 2: no work signal → not unsynced', p2.unsynced, false)
+  check('turn 3: 10 tool calls without writing list → unsynced', p3.unsynced, true)
+  check('turn 3: only 2 turns old → not compact', p3.compact, false)
+  check('turn 4: 1 read tool is not enough for unsynced', p4.unsynced, false)
+  check('turn 8: 7 turns old → compact', p8.compact, true)
+
+  const own = await fold([
+    ['turn/start', { turn: 1 }],
+    ...Array.from({ length: 20 }, (_, k) => ['tool/call', { turn: 1, step: k, callId: 'c' + k, name: 'edit', arguments: '{"file_path":"x' + k + '.js"}' }]),
+    ['todo/write', { todos: [{ content: '甲', status: 'in_progress' }, { content: '乙', status: 'pending' }] }],
+    ['turn/end', { turn: 1, reason: { kind: 'completed' } }],
+  ], cfg)
+  check('a turn that wrote its own list is never unsynced', own.wire.turns['1'].plan.unsynced, false)
+}
+
+console.log('client rendering of self-report, unsynced badge and compact plan')
+{
+  let hookState = []
+  let hookIndex = 0
+  const ReactShim = {
+    createElement(type, props, ...children) {
+      return { type, props: { ...(props ?? {}), children: children.flat(Infinity).filter(c => c != null && c !== false) } }
+    },
+    useState(init) {
+      const i = hookIndex++
+      if (!(i in hookState)) hookState[i] = typeof init === 'function' ? init() : init
+      return [hookState[i], (v) => { hookState[i] = typeof v === 'function' ? v(hookState[i]) : v }]
+    },
+  }
+  globalThis.window = { __ModuleLoader__: { load: spec => { globalThis.__loaded = spec } } }
+  await import('../client.js')
+  const mod = globalThis.__loaded.factory(() => ReactShim)
+
+  const texts = (node, out = []) => {
+    if (node === null || node === undefined || typeof node === 'boolean') return out
+    if (typeof node === 'string' || typeof node === 'number') { out.push(String(node)); return out }
+    if (Array.isArray(node)) { for (const child of node) texts(child, out); return out }
+    texts(node.props?.children, out)
+    return out
+  }
+  const buttons = (node, out = []) => {
+    if (node === null || node === undefined || typeof node !== 'object') return out
+    if (Array.isArray(node)) { for (const child of node) buttons(child, out); return out }
+    if (node.type === 'button') out.push(node)
+    buttons(node.props?.children, out)
+    return out
+  }
+
+  const mkView = (turnNum, entry) => ({
+    opts: { showWithoutTasks: true, showStatusBar: true, showTree: false, todoView: 'auto' },
+    turns: { [String(turnNum)]: entry },
+    order: [turnNum], cur: null,
+  })
+  const baseGroup = { k: 'left', t: null, titleKey: 'sbGroupLeft', s: 'left', total: 2, done: 0, empty: false, children: [{ c: '待做甲', s: 'pending', d: 0 }, { c: '待做乙', s: 'pending', d: 0 }], collapsible: true, startOpen: true }
+  const renderOne = (turnNum, entry) => {
+    hookState = []
+    hookIndex = 0
+    return mod.TurnReport({ turn: { turn: turnNum, end: 'completed' }, useProjection: () => mkView(turnNum, entry) })
+  }
+
+  // 1. Assistant report + unsynced badge.
+  const r1 = renderOne(5, {
+    n: 5, end: 'completed', tools: 15, failed: 0, files: ['a.js'],
+    todo: null, decisions: null, sessionHasPlan: true, cleared: false,
+    assistantReport: ['核心接口已全部打通，测试通过'],
+    plan: { total: 2, done: 0, doing: 1, left: 1, nextUp: [], more: 0, stale: true, sourceTurn: 3, unsynced: true, compact: false, groups: [baseGroup] },
+  })
+  const t1 = texts(r1).join(' ')
+  check('self-report claim is rendered', t1.includes('核心接口已全部打通，测试通过'), true)
+  check('self-report is labelled as not from task list when plan is stale', t1.includes('未同步到清单'), true)
+  check('unsynced badge is rendered', t1.includes('清单可能未同步'), true)
+  check('non-compact plan still shows its sections', t1.includes('待做甲'), true)
+
+  // 2. Compact old plan: hidden rows by default, one button expands them.
+  const r2 = renderOne(20, {
+    n: 20, end: 'completed', tools: 2, failed: 0, files: [],
+    todo: null, decisions: null, sessionHasPlan: true, cleared: false, assistantReport: null,
+    plan: { total: 2, done: 0, doing: 1, left: 1, nextUp: [], more: 0, stale: true, sourceTurn: 3, unsynced: false, compact: true, groups: [baseGroup] },
+  })
+  const t2 = texts(r2).join(' ')
+  check('compact plan hides old rows by default', t2.includes('待做甲'), false)
+  check('compact plan still shows source turn age', t2.includes('3'), true)
+  // Simulate clicking the expand button and re-rendering with the same hook state.
+  const expandBtn = buttons(r2).find(b => b.props['data-expand-plan'] === '1')
+  check('compact plan renders an expand button', expandBtn !== undefined, true)
+  hookIndex = 0
+  expandBtn.props.onClick()
+  const r2Open = mod.TurnReport({ turn: { turn: 20, end: 'completed' }, useProjection: () => mkView(20, r2.props ? {
+    n: 20, end: 'completed', tools: 2, failed: 0, files: [], todo: null, decisions: null, sessionHasPlan: true, cleared: false, assistantReport: null,
+    plan: { total: 2, done: 0, doing: 1, left: 1, nextUp: [], more: 0, stale: true, sourceTurn: 3, unsynced: false, compact: true, groups: [baseGroup] },
+  } : null) })
+  check('clicking expand reveals the carried plan rows', texts(r2Open).join(' ').includes('待做甲'), true)
+}
+
+if (failures > 0) {
+  console.error('\n' + failures + ' assertion(s) FAILED')
+  process.exit(1)
+}
+console.log('\nALL ' + 'PASS')

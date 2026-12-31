@@ -49,6 +49,10 @@ window.__ModuleLoader__.load({
         sbGroupDoing: '进行中',
         sbGroupLeft: '待办',
         sbGroupRest: '其他',
+        assistantReport: '本轮自述',
+        assistantReportNotTodo: '未同步到清单',
+        sbUnsynced: '清单可能未同步',
+        sbUnsyncedHint: '本轮有工具操作或助手自述完成，但清单未更新，显示的是旧计划',
         sbStale: '本轮未更新',
         sbStaleFrom: '沿用第 {n} 轮清单',
         sbStaleHint: '本轮没有写任务清单，上面是仍在生效的最近一份计划',
@@ -90,6 +94,10 @@ window.__ModuleLoader__.load({
         sbGroupDoing: 'In progress',
         sbGroupLeft: 'Pending',
         sbGroupRest: 'Other',
+        assistantReport: 'Reported this turn',
+        assistantReportNotTodo: 'not in task list',
+        sbUnsynced: 'list may be stale',
+        sbUnsyncedHint: 'This turn did tool work or reported completion in words, but the task list was not updated; showing the older plan',
         sbStale: 'not updated this turn',
         sbStaleFrom: 'carried over from turn {n}',
         sbStaleHint: 'This turn wrote no task list; the newest plan still in force is shown.',
@@ -431,6 +439,51 @@ window.__ModuleLoader__.load({
       more: { marginTop: 4, fontSize: 11, color: 'var(--dsw-alias-label-tertiary)' },
       // Explains an otherwise-empty card. Dimmer than body text but not as faint as
       // the overflow counter, because it is the only thing the card is saying.
+      selfReportBox: {
+        marginTop: 6,
+        padding: '6px 10px',
+        borderRadius: 6,
+        border: '1px dashed var(--dsw-alias-border-l2, #d6d9e0)',
+        background: 'var(--dsw-alias-fill-l1, rgba(127,127,127,0.04))',
+      },
+      selfReportTitle: {
+        display: 'flex',
+        alignItems: 'center',
+        gap: 8,
+        fontSize: 12,
+        fontWeight: 600,
+        color: 'var(--dsw-alias-label-secondary)',
+        marginBottom: 3,
+      },
+      selfReportTag: {
+        fontSize: 11,
+        fontWeight: 400,
+        color: 'var(--dsw-alias-label-tertiary)',
+      },
+      selfReportRow: {
+        fontSize: 12.5,
+        lineHeight: 1.55,
+        color: 'var(--dsw-alias-label-primary)',
+        marginTop: 2,
+      },
+      sbUnsynced: {
+        fontSize: 11,
+        lineHeight: '18px',
+        padding: '0 7px',
+        borderRadius: 10,
+        background: 'rgba(214, 146, 24, 0.13)',
+        color: 'var(--dsw-alias-state-warning-primary, #b5740b)',
+        whiteSpace: 'nowrap',
+      },
+      sbCompactToggleBtn: {
+        background: 'transparent',
+        border: 'none',
+        padding: 0,
+        margin: 0,
+        font: 'inherit',
+        color: 'inherit',
+        cursor: 'pointer',
+      },
       emptyNote: {
         marginTop: 2,
         fontSize: 12,
@@ -674,6 +727,28 @@ window.__ModuleLoader__.load({
         blocks.push(finishedBox)
       }
 
+      // Assistant's own completion claims, quoted from its closing message.
+      //
+      // Why a separate block and not merged into "本轮完成": checkmarks come from
+      // `todo_write`, which most turns never touch. Showing words alongside a list
+      // without distinguishing their source would read as "the task list updated".
+      // Labelled explicitly, they explain what happened on turns where the list is
+      // silent, while making clear the list itself was not updated.
+      if (opts.showStatusBar !== false && Array.isArray(entry.assistantReport) && entry.assistantReport.length > 0) {
+        const claims = entry.assistantReport
+        blocks.push(h('div', { key: 'assistant-report', style: style.selfReportBox, 'data-assistant-report': '1' },
+          h('div', { key: 'h', style: style.selfReportTitle },
+            h('span', null, '🗣 ' + label('assistantReport')),
+            entry.plan === null || entry.plan.stale !== true
+              ? null
+              : h('span', { key: 'tag', style: style.selfReportTag }, label('assistantReportNotTodo'))),
+          claims.map((text, index) => h('div', {
+            key: String(index),
+            style: style.selfReportRow,
+            title: text,
+          }, text))))
+      }
+
       // The plan HUD: progress strip and the plan by section, each section foldable.
       // `entry.plan` is this turn's own list when it wrote one; otherwise the newest
       // list still in force, flagged `stale` so the HUD can say "this turn did not
@@ -856,6 +931,9 @@ window.__ModuleLoader__.load({
         // card looking empty, so open it. Pending and in-progress always open.
         const populated = plan.groups.filter(candidate => candidate.empty !== true)
         const onlyGroup = populated.length === 1 && populated[0] === group
+        // A section's default open state also respects an old carried plan: the
+        // outer compact fold normally hides the whole old plan, and when a reader
+        // opens it they get the sections in their own useful default order.
         const defaultOpen = group.startOpen !== false || onlyGroup
         const isOpen = group.empty === true
           ? false
@@ -915,12 +993,26 @@ window.__ModuleLoader__.load({
             : null)
       })
 
+      // Old carried plans collapse to a single clickable line by default.
+      //
+      // When ten turns in a row do not write `todo_write` — the normal case (93%
+      // of turns write no list) — repeating a 15-row plan block on every card made
+      // the whole card look stuck on a list from long ago. Collapsing keeps the age
+      // and the headline count visible, and one click opens the sections.
+      const compactKey = '__planCompact'
+      const useCompact = plan.compact === true
+        && overrides.get(compactKey) !== true
+
       parts.push(h('div', { key: 'groups', style: style.sbSection },
         h('div', { key: 'h', style: style.sbSectionTitle },
-          '📋 ' + label('sbPlan'),
-          // "not updated this turn" alone leaves the reader guessing how old the plan
-          // is. Naming the turn it came from ("carried over from turn 2") is what
-          // makes the plan's age something they can judge.
+          useCompact
+            ? h('button', {
+              type: 'button',
+              style: style.sbCompactToggleBtn,
+              onClick: () => toggle(compactKey, true),
+              'data-expand-plan': '1',
+            }, '▶ 📋 ' + label('sbPlan'))
+            : h('span', null, '📋 ' + label('sbPlan')),
           plan.stale === true
             ? h('span', {
               key: 's',
@@ -929,14 +1021,24 @@ window.__ModuleLoader__.load({
             }, plan.sourceTurn === undefined || plan.sourceTurn === null
               ? label('sbStale')
               : fmt(label('sbStaleFrom'), { n: plan.sourceTurn }))
+            : null,
+          // Unsynced badge: the card sees real work (tool calls or the assistant's
+          // own completion words) while the list itself did not move. Say so in an
+          // amber pill rather than leaving the reader to wonder which is right.
+          plan.unsynced === true
+            ? h('span', { key: 'u', style: style.sbUnsynced, title: label('sbUnsyncedHint'), 'data-unsynced': '1' }, label('sbUnsynced'))
+            : null,
+          useCompact
+            ? h('span', { key: 'cc', style: style.sbGroupCount }, fmt(label('hudGroupProgress'), { done: plan.done, total: plan.total }))
             : null),
-        sections))
-      if (plan.more > 0) parts.push(h('div', { key: 'more', style: style.more }, '… ' + fmt(label('more'), { n: plan.more })))
+        useCompact ? null : sections))
+      if (plan.more > 0 && !useCompact) parts.push(h('div', { key: 'more', style: style.more }, '… ' + fmt(label('more'), { n: plan.more })))
 
       return h('div', {
         key: 'plan',
-        style: plan.stale === true ? { ...style.hud, opacity: 0.82 } : style.hud,
+        style: plan.stale === true ? { ...style.hud, opacity: useCompact ? 0.85 : 0.92 } : style.hud,
         'data-stale': plan.stale === true ? '1' : undefined,
+        'data-compact': useCompact ? '1' : undefined,
       }, parts)
     }
 

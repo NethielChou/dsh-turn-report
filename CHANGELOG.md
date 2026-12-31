@@ -6,6 +6,41 @@ and this project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html)
 
 ## [Unreleased]
 
+## [0.1.5] - 2026-12-31
+
+Route B of the progress-freshness diagnosis (`docs/PROGRESS-DIAGNOSIS.zh.md`). Zero
+extra token cost: nothing calls a model or prompts one. A study of 25 real sessions
+(1,242 turns) found `todo_write` is called in only 6.8% of turns, and that `turn/end`
+never misses a late write (0 late writes). Stale-looking progress came from the
+task list itself not being updated, plus three card behaviours that hid that.
+
+### Added
+
+- **Assistant self-report block (`🗣 本轮自述`)**: when the closing message of a
+  turn states completion in the assistant's own words (for example "全部测试通过" or
+  "npm 0.1.4 已上线"), up to two short sentences are quoted verbatim. Code blocks,
+  tables, blockquotes, negations, conditions, section labels and the `cwd` footer
+  line are filtered out. Shown alongside the plan when the plan is stale, badged
+  `未同步到清单` so quotes and checkmarks are never confused.
+- **`清单可能未同步` amber badge**: shown on a carried-forward plan when the turn
+  either made 10+ tool calls or reported completion in words without updating the
+  task list. Plans written by the turn itself never carry it.
+
+### Changed
+
+- **Old carried plans collapse to one line after 5 turns**: `plan.compact` is true
+  for a stale plan whose `sourceTurn` is 5+ turns older than the current turn. The
+  card then renders a single expandable header (`▶ 📋 当前计划  沿用第 N 轮清单`) and
+  hides the stale section rows until clicked, instead of repeating a long out-of-date
+  block on every subsequent card.
+- `STATE_VERSION` 14 -> 15.
+
+### Fixed (tests)
+
+- `test/fold.test.mjs` now exits with code 1 when assertions fail. Previously it
+  only incremented a counter and printed `FAIL`, so `node --test` — and therefore
+  the GitHub Actions workflow — reported green runs even when assertions failed.
+
 ## [0.1.4] - 2026-11-29
 
 ### Fixed
@@ -128,7 +163,8 @@ First public release.
 - The card deliberately does not repeat the full task list: DSH already renders the
   live list in the built-in panel above the composer.
 
-[Unreleased]: https://github.com/NethielChou/dsh-turn-report/compare/v0.1.4...HEAD
+[Unreleased]: https://github.com/NethielChou/dsh-turn-report/compare/v0.1.5...HEAD
+[0.1.5]: https://github.com/NethielChou/dsh-turn-report/releases/tag/v0.1.5
 [0.1.4]: https://github.com/NethielChou/dsh-turn-report/releases/tag/v0.1.4
 [0.1.3]: https://github.com/NethielChou/dsh-turn-report/releases/tag/v0.1.3
 [0.1.2]: https://github.com/NethielChou/dsh-turn-report/releases/tag/v0.1.2
