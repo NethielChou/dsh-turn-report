@@ -935,9 +935,13 @@ window.__ModuleLoader__.load({
         // outer compact fold normally hides the whole old plan, and when a reader
         // opens it they get the sections in their own useful default order.
         const defaultOpen = group.startOpen !== false || onlyGroup
+        // Key fold state by section key + title, never by array index: two
+        // sections whose index shifts when a section is suppressed would otherwise
+        // inherit each other's open/closed state.
+        const sectionKey = String(group.k ?? index) + ':' + groupTitle(group)
         const isOpen = group.empty === true
           ? false
-          : overrides.has(index) ? overrides.get(index) : defaultOpen
+          : overrides.has(sectionKey) ? overrides.get(sectionKey) : defaultOpen
 
         // A section whose rows are already listed verbatim in the "本轮完成" block above
         // shows its heading and count only — no chevron, since there is nothing new to
@@ -977,7 +981,7 @@ window.__ModuleLoader__.load({
             style: isOpen ? style.sbGroupTitleOpen : style.sbGroupTitle,
             'aria-expanded': isOpen ? 'true' : 'false',
             'data-toggle': group.k,
-            onClick: () => { toggle(index, !isOpen) },
+            onClick: () => { toggle(sectionKey, !isOpen) },
           },
           h('span', { key: 'c', style: style.sbChevron }, isOpen ? '▼' : '▶'),
           h('span', { key: 'i' }, (STATUS[group.s] ?? STATUS.left).icon),
@@ -1005,13 +1009,17 @@ window.__ModuleLoader__.load({
 
       parts.push(h('div', { key: 'groups', style: style.sbSection },
         h('div', { key: 'h', style: style.sbSectionTitle },
-          useCompact
+          // The outer fold button stays a button in BOTH states. A previous
+          // version swapped it for plain text once expanded, so a user who opened
+          // the old plan could never fold it away again.
+          plan.compact === true
             ? h('button', {
               type: 'button',
               style: style.sbCompactToggleBtn,
-              onClick: () => toggle(compactKey, true),
-              'data-expand-plan': '1',
-            }, '▶ 📋 ' + label('sbPlan'))
+              'aria-expanded': useCompact ? 'false' : 'true',
+              onClick: () => toggle(compactKey, useCompact),
+              'data-compact-toggle': useCompact ? 'closed' : 'open',
+            }, (useCompact ? '▶ ' : '▼ ') + '📋 ' + label('sbPlan'))
             : h('span', null, '📋 ' + label('sbPlan')),
           plan.stale === true
             ? h('span', {

@@ -992,16 +992,25 @@ console.log('client rendering of self-report, unsynced badge and compact plan')
   const t2 = texts(r2).join(' ')
   check('compact plan hides old rows by default', t2.includes('待做甲'), false)
   check('compact plan still shows source turn age', t2.includes('3'), true)
-  // Simulate clicking the expand button and re-rendering with the same hook state.
-  const expandBtn = buttons(r2).find(b => b.props['data-expand-plan'] === '1')
-  check('compact plan renders an expand button', expandBtn !== undefined, true)
+  // Click expand -> rows appear -> click the SAME header again -> rows disappear.
+  const e20 = {
+    n: 20, end: 'completed', tools: 2, failed: 0, files: [],
+    todo: null, decisions: null, sessionHasPlan: true, cleared: false, assistantReport: null,
+    plan: { total: 2, done: 0, doing: 1, left: 1, nextUp: [], more: 0, stale: true, sourceTurn: 3, unsynced: false, compact: true, groups: [baseGroup] },
+  }
+  const view20 = mkView(20, e20)
+  const expandBtn = buttons(r2).find(b => b.props['data-compact-toggle'] === 'closed')
+  check('compact plan renders a closed toggle button', expandBtn !== undefined, true)
   hookIndex = 0
   expandBtn.props.onClick()
-  const r2Open = mod.TurnReport({ turn: { turn: 20, end: 'completed' }, useProjection: () => mkView(20, r2.props ? {
-    n: 20, end: 'completed', tools: 2, failed: 0, files: [], todo: null, decisions: null, sessionHasPlan: true, cleared: false, assistantReport: null,
-    plan: { total: 2, done: 0, doing: 1, left: 1, nextUp: [], more: 0, stale: true, sourceTurn: 3, unsynced: false, compact: true, groups: [baseGroup] },
-  } : null) })
+  const r2Open = mod.TurnReport({ turn: { turn: 20, end: 'completed' }, useProjection: () => view20 })
   check('clicking expand reveals the carried plan rows', texts(r2Open).join(' ').includes('待做甲'), true)
+  const collapseBtn = buttons(r2Open).find(b => b.props['data-compact-toggle'] === 'open')
+  check('after expanding, the header is still a toggle button (not plain text)', collapseBtn !== undefined, true)
+  hookIndex = 0
+  collapseBtn.props.onClick()
+  const r2Closed = mod.TurnReport({ turn: { turn: 20, end: 'completed' }, useProjection: () => view20 })
+  check('clicking again folds the carried plan rows away', texts(r2Closed).join(' ').includes('待做甲'), false)
 }
 
 if (failures > 0) {
