@@ -8,7 +8,16 @@ and this project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html)
 
 ## [0.1.6] - 2027-01-02
 
+This release also ships the 0.1.5 Route B changes (the 0.1.5 version number was never
+published to npm; use 0.1.6, not 0.1.5).
+
 ### Fixed
+
+- Once an old carried plan was expanded from its one-line summary, it could never be
+  folded back: the outer header swapped its button for plain text. It now stays a
+  toggle in both states (`▶` / `▼`).
+- Section fold overrides are keyed by section identity instead of array index so
+  sections do not inherit each other's open/closed state when a sibling is hidden.
 
 - The whole bundle stopped loading after DSH updated to `0.4.0-rc.2`: `engines.dsh`
   capped support at `<0.4.0-0` (added during the community-market review), and the
