@@ -1,6 +1,6 @@
 {
   "name": "@nethiel/dsh-turn-report",
-  "version": "0.1.5",
+  "version": "0.1.6",
   "type": "module",
   "description": "Turn-end project report for DeepSeek Harness: a card under every closing answer with metrics, model/token spend, files touched, what this turn finished, and a collapsible plan HUD grouped by done / in progress / left. Derived from the session log; no model calls, no token cost.",
   "main": "index.js",
@@ -46,7 +46,7 @@
   },
   "engines": {
     "node": ">=22.12.0",
-    "dsh": ">=0.2.2-rc.2 <0.4.0-0"
+    "dsh": ">=0.2.2-rc.2 <0.5.0-0"
   },
   "peerDependencies": {
     "react": ">=18",

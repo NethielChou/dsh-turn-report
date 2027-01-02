@@ -6,6 +6,20 @@ and this project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html)
 
 ## [Unreleased]
 
+## [0.1.6] - 2027-01-02
+
+### Fixed
+
+- The whole bundle stopped loading after DSH updated to `0.4.0-rc.2`: `engines.dsh`
+  capped support at `<0.4.0-0` (added during the community-market review), and the
+  host logged `bundle.skipped` with `incompatible-version`. Widened the range to
+  `>=0.2.2-rc.2 <0.5.0-0` after checking the 0.2.3–0.4.0 upgrade guides against the
+  plugin's surfaces: `ctx.sessionProjections.register` and the
+  `conversation.chat.turnTail` slot still exist unchanged (the registry now backs
+  onto `ctx.sessionData` internally, which `register()` handles), `useProjection`
+  still comes from the slot props, and the card does not use
+  `--dsh-chat-content-width` or removed React APIs.
+
 ## [0.1.5] - 2026-12-31
 
 Route B of the progress-freshness diagnosis (`docs/PROGRESS-DIAGNOSIS.zh.md`). Zero
